@@ -1,9 +1,12 @@
 # app/routes/auth.py
 from fastapi import APIRouter, Depends, HTTPException, status, Response
 from fastapi.security import OAuth2PasswordRequestForm
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from datetime import timedelta
-from pydantic import BaseModel
+import re
+from pydantic import BaseModel, EmailStr, ValidationError, field_validator
+from pydantic_core import PydanticCustomError
 from app.core.config import settings
 from app.database.session import get_db
 from app.models.user import User
@@ -18,10 +21,71 @@ from app.auth.utils import (
 router = APIRouter()
 
 
+PASSWORD_MIN_LENGTH = 8
+# bcrypt only uses the first 72 bytes of a password and silently ignores the
+# rest, so anything longer would give users a false sense of strength (and two
+# passwords sharing a 72-byte prefix would both work). Reject instead.
+PASSWORD_MAX_BYTES = 72
+USERNAME_MIN_LENGTH = 3
+USERNAME_MAX_LENGTH = 32
+USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")
+
+
 class UserCreate(BaseModel):
-    email: str
+    '''Registration payload. Rules apply to new sign-ups only; login is
+    untouched so accounts created before these rules can still sign in.
+
+    Errors are raised as PydanticCustomError so the 422 `msg` is a plain
+    sentence the frontend can show as-is (no "Value error, " prefix).'''
+    email: EmailStr
     username: str
     password: str
+
+    @field_validator("email", mode="wrap")
+    @classmethod
+    def normalise_email(cls, value, handler):
+        if isinstance(value, str):
+            value = value.strip()
+        try:
+            email = handler(value)
+        except ValidationError:
+            raise PydanticCustomError("email_invalid", "Enter a valid email address")
+        # Login is by username, so lowercasing only affects how the address
+        # is stored and the duplicate check below (which is case-insensitive).
+        return email.lower()
+
+    @field_validator("username")
+    @classmethod
+    def check_username(cls, value: str) -> str:
+        if not USERNAME_MIN_LENGTH <= len(value) <= USERNAME_MAX_LENGTH:
+            raise PydanticCustomError(
+                "username_length",
+                "Username must be between {min} and {max} characters",
+                {"min": USERNAME_MIN_LENGTH, "max": USERNAME_MAX_LENGTH},
+            )
+        if not USERNAME_PATTERN.match(value):
+            raise PydanticCustomError(
+                "username_chars",
+                "Username may only contain letters, numbers, dots, hyphens and underscores",
+            )
+        return value
+
+    @field_validator("password")
+    @classmethod
+    def check_password(cls, value: str) -> str:
+        if len(value) < PASSWORD_MIN_LENGTH:
+            raise PydanticCustomError(
+                "password_too_short",
+                "Password must be at least {min} characters",
+                {"min": PASSWORD_MIN_LENGTH},
+            )
+        if len(value.encode("utf-8")) > PASSWORD_MAX_BYTES:
+            raise PydanticCustomError(
+                "password_too_long",
+                "Password must be at most {max} bytes (about {max} characters, fewer if it uses emoji or accented letters)",
+                {"max": PASSWORD_MAX_BYTES},
+            )
+        return value
 
 class Token(BaseModel):
     access_token: str
@@ -44,7 +108,8 @@ def get_cookie_settings():
 @router.post("/register")
 def register_user(response: Response, user: UserCreate, db: Session = Depends(get_db)):
     # Check if user exists
-    db_user = db.query(User).filter(User.email == user.email).first()
+    # Case-insensitive so older rows stored with mixed case still count.
+    db_user = db.query(User).filter(func.lower(User.email) == user.email).first()
     if db_user:
         raise HTTPException(status_code=400, detail="Email already registered")
     
