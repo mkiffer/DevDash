@@ -39,6 +39,7 @@ export const ChatSettings: React.FC<ChatSettingsProps> = ({
   const infoId = useId();
   const modelSelectId = useId();
   const keyInputId = useId();
+  const selectedModel = models.find((option) => option.id === model);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -48,9 +49,10 @@ export const ChatSettings: React.FC<ChatSettingsProps> = ({
   };
 
   return (
-    <div className="border-b p-2 flex flex-col gap-2 flex-shrink-0 text-sm">
-      <div className="flex flex-wrap items-center gap-2">
-        <label htmlFor={modelSelectId} className="text-muted-foreground">
+    // relative: the info bubble floats over the messages instead of pushing them down.
+    <div className="relative border-b p-2 flex flex-col gap-2 flex-shrink-0 text-sm">
+      <div className="flex items-center gap-2 min-w-0">
+        <label htmlFor={modelSelectId} className="text-muted-foreground flex-shrink-0">
           Model
         </label>
         <select
@@ -58,50 +60,20 @@ export const ChatSettings: React.FC<ChatSettingsProps> = ({
           value={model}
           onChange={(e) => onModelChange(e.target.value)}
           disabled={models.length === 0}
-          className="h-8 rounded-md border border-input bg-background px-2 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800"
+          title={selectedModel?.description}
+          className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800"
         >
           {models.map((option) => (
-            <option key={option.id} value={option.id}>
-              {option.label} · {option.description}
+            <option key={option.id} value={option.id} title={option.description}>
+              {option.label}
             </option>
           ))}
         </select>
-
-        <div className="flex-1" />
-
-        {apiKey ? (
-          <div className="flex items-center gap-2">
-            <KeyRound className="h-4 w-4 text-green-600" aria-hidden="true" />
-            <span>API key saved in this browser ({maskKey(apiKey)})</span>
-            <Button type="button" variant="ghost" size="sm" onClick={onRemoveKey}>
-              Remove key
-            </Button>
-          </div>
-        ) : (
-          <form onSubmit={handleSave} className="flex items-center gap-2">
-            <label htmlFor={keyInputId} className="sr-only">
-              Anthropic API key
-            </label>
-            <Input
-              id={keyInputId}
-              type="password"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="Paste your Anthropic API key"
-              value={draftKey}
-              onChange={(e) => setDraftKey(e.target.value)}
-              className="h-8 w-64"
-            />
-            <Button type="submit" size="sm" disabled={!draftKey.trim()}>
-              Save key
-            </Button>
-          </form>
-        )}
-
         <Button
           type="button"
           variant="ghost"
           size="sm"
+          className="h-8 w-8 p-0 flex-shrink-0"
           aria-label="What happens to my API key?"
           aria-expanded={showInfo}
           aria-controls={infoId}
@@ -111,11 +83,48 @@ export const ChatSettings: React.FC<ChatSettingsProps> = ({
         </Button>
       </div>
 
+      {apiKey ? (
+        <div className="flex items-center gap-2 min-w-0">
+          <KeyRound className="h-4 w-4 flex-shrink-0 text-green-600" aria-hidden="true" />
+          <span className="truncate text-muted-foreground" title="Saved in this browser only">
+            Key {maskKey(apiKey)}
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-8 ml-auto flex-shrink-0"
+            onClick={onRemoveKey}
+          >
+            Remove key
+          </Button>
+        </div>
+      ) : (
+        <form onSubmit={handleSave} className="flex items-center gap-2 min-w-0">
+          <label htmlFor={keyInputId} className="sr-only">
+            Anthropic API key
+          </label>
+          <Input
+            id={keyInputId}
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="Paste your Anthropic API key"
+            value={draftKey}
+            onChange={(e) => setDraftKey(e.target.value)}
+            className="h-8 min-w-0 flex-1"
+          />
+          <Button type="submit" size="sm" className="h-8 flex-shrink-0" disabled={!draftKey.trim()}>
+            Save key
+          </Button>
+        </form>
+      )}
+
       {showInfo && (
         <div
           id={infoId}
           role="note"
-          className="rounded-md border bg-muted p-3 text-muted-foreground"
+          className="absolute left-2 right-2 top-full z-10 mt-1 rounded-md border bg-background p-3 text-muted-foreground shadow-lg"
         >
           <p>{API_KEY_INFO}</p>
           <p className="mt-2">
@@ -130,6 +139,15 @@ export const ChatSettings: React.FC<ChatSettingsProps> = ({
             </a>
             .
           </p>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="mt-2 h-7"
+            onClick={() => setShowInfo(false)}
+          >
+            Close
+          </Button>
         </div>
       )}
     </div>
