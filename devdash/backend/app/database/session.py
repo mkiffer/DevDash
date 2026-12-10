@@ -7,8 +7,6 @@ from app.core.request_timing import attach_database_timing
 import logging
 from app.models.base import Base
 
-# Configure logging
-logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 logger.info("Top of session.py loading...")
