@@ -3,6 +3,7 @@ import {authService} from '@/services/authService';
 import {LoginRequest, RegisterRequest, User} from '@/types'
 import {AuthContext} from './auth-context';
 import {forgetSession, hasSessionHint, rememberSession} from './sessionHint';
+import {forgetApiKey} from '../services/chatSettings';
 
 export const AuthProvider: React.FC<{children: React.ReactNode}> = ({children})=>{
     const [user, setUser] = useState<User|null>(null);
@@ -65,6 +66,8 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({children})=
         setIsGuest(false)
         setIsLoading(false);
         forgetSession();
+        // Logging out also removes the user's own Anthropic key from this browser.
+        forgetApiKey();
         setIsReturningUser(false);
     }
     const continueAsGuest = () => {

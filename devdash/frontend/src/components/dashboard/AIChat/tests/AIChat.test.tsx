@@ -12,13 +12,37 @@ vi.mock('@/services/aiChatService', () => ({
     listSessions: vi.fn(),
     getSession: vi.fn(),
     sendMessageToSession: vi.fn(),
+    listModels: vi.fn(),
     createSession: vi.fn(),
     deleteSession: vi.fn(),
   },
 }));
 
+const createInMemoryStorage = () => {
+  const storedValues = new Map<string, string>();
+  return {
+    getItem: (key: string) => storedValues.get(key) ?? null,
+    setItem: (key: string, value: string) => void storedValues.set(key, value),
+    removeItem: (key: string) => void storedValues.delete(key),
+  };
+};
+
+const USER_KEY = 'sk-ant-user-key-1234';
+
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubGlobal('localStorage', createInMemoryStorage());
+  localStorage.setItem('devdash.anthropicApiKey', USER_KEY);
+  vi.mocked(chatService.listModels).mockResolvedValue({
+    data: {
+      models: [
+        { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', description: 'Fastest and cheapest' },
+        { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', description: 'Balanced' },
+      ],
+      default: 'claude-sonnet-5-5',
+    },
+    status: 200,
+  } as never);
   window.HTMLElement.prototype.scrollIntoView = vi.fn();
   vi.mocked(chatService.listSessions).mockResolvedValue({
     data: { sessions: [{
@@ -52,5 +76,73 @@ describe('AIChat', () => {
     expect(await screen.findByText('Hello there...')).toBeInTheDocument();
     // Only the initial load: a reload here would add about 2 s after each message.
     expect(chatService.listSessions).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('AIChat with the user\'s own API key', () => {
+  const waitForChatToLoad = async () => {
+    await waitFor(() => expect(chatService.getSession).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByLabelText('Model')).toHaveValue('claude-sonnet-5-5'));
+  };
+
+  it('sends the saved key and the chosen model with each message', async () => {
+    render(<AIChat />);
+    await waitForChatToLoad();
+
+    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'claude-haiku-5-5' } });
+    const messageInput = screen.getByPlaceholderText('Type your message...');
+    await waitFor(() => expect(messageInput).toBeEnabled());
+    fireEvent.change(messageInput, { target: { value: 'Hello there' } });
+    fireEvent.keyDown(messageInput, { key: 'Enter' });
+
+    await screen.findByText('Hi back');
+    expect(chatService.sendMessageToSession).toHaveBeenCalledWith(
+      'session-1', 'Hello there', USER_KEY, 'claude-haiku-5-5'
+    );
+    expect(localStorage.getItem('devdash.chatModel')).toBe('claude-haiku-5-5');
+  });
+
+  it('shows only the end of a saved key', async () => {
+    render(<AIChat />);
+    await waitForChatToLoad();
+
+    expect(screen.getByText(/••••1234/)).toBeInTheDocument();
+    expect(screen.queryByText(USER_KEY)).not.toBeInTheDocument();
+  });
+
+  it('blocks chatting until a key is added, then saves it in this browser', async () => {
+    localStorage.removeItem('devdash.anthropicApiKey');
+    render(<AIChat />);
+    await waitForChatToLoad();
+
+    expect(screen.getByPlaceholderText('Add your Anthropic API key above to start chatting')).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText('Anthropic API key'), { target: { value: '  sk-ant-new-key-9999  ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save key' }));
+
+    await waitFor(() => expect(screen.getByPlaceholderText('Type your message...')).toBeEnabled());
+    expect(localStorage.getItem('devdash.anthropicApiKey')).toBe('sk-ant-new-key-9999');
+  });
+
+  it('removes the key from this browser', async () => {
+    render(<AIChat />);
+    await waitForChatToLoad();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove key' }));
+
+    expect(localStorage.getItem('devdash.anthropicApiKey')).toBeNull();
+    expect(screen.getByLabelText('Anthropic API key')).toBeInTheDocument();
+  });
+
+  it('explains what happens to the key in an info bubble', async () => {
+    render(<AIChat />);
+    await waitForChatToLoad();
+
+    const infoButton = screen.getByRole('button', { name: 'What happens to my API key?' });
+    expect(infoButton).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(infoButton);
+
+    expect(infoButton).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('note')).toHaveTextContent("It isn't saved on DevDash's servers");
   });
 });

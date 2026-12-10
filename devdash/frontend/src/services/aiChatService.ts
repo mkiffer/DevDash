@@ -5,7 +5,8 @@ import { apiRequest } from './apiService';
 import {
   CreateSessionPayload,
   SendMessagePayload,
-  ChatSessionPreview
+  ChatSessionPreview,
+  ChatModelsPayload
 } from '../types';
 
 export const chatService = {
@@ -38,9 +39,26 @@ export const chatService = {
   },
 
   /**
-   * Sends a message to a specific session and gets the AI's response.
+   * Lists the models the user can choose between, and the default one.
    */
-  sendMessageToSession(sessionId: string, message: string): Promise<APIResponse<SendMessagePayload>> {
-    return apiRequest(`/chat/sessions/${sessionId}/messages`, 'POST', { message });
+  listModels(): Promise<APIResponse<ChatModelsPayload>> {
+    return apiRequest('/chat/models', 'GET');
+  },
+
+  /**
+   * Sends a message to a specific session and gets the AI's response.
+   * The API key is the user's own; the backend uses it for this call only.
+   */
+  sendMessageToSession(
+    sessionId: string,
+    message: string,
+    apiKey: string,
+    model: string
+  ): Promise<APIResponse<SendMessagePayload>> {
+    return apiRequest(`/chat/sessions/${sessionId}/messages`, 'POST', {
+      message,
+      api_key: apiKey,
+      model,
+    });
   },
 }
