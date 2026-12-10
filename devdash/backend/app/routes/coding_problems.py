@@ -9,6 +9,7 @@ import asyncio
 from app.database.session import get_db
 from app.models.codingproblem import CodingProblem
 from app.core.config import settings
+from app.core.rate_limit import limit_code_submissions
 
 router = APIRouter()
 
@@ -78,7 +79,8 @@ async def get_problem(slug: str, response: Response, db: Session = Depends(get_d
 
 @router.post("/problems/{slug}/submit", response_model=dict)
 async def submit_solution(
-    slug:str, submission: dict, db:Session = Depends(get_db)
+    slug:str, submission: dict, db:Session = Depends(get_db),
+    _rate_limit: None = Depends(limit_code_submissions),
 ):
     
     '''submit solution for evaluation'''
