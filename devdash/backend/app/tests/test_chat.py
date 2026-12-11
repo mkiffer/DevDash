@@ -69,7 +69,7 @@ async def test_should_save_user_message_and_return_mocked_ai_response(
     message_content = "Hello, AI!"
     response = await authenticated_client.post(
         f"/api/v1/chat/sessions/{new_session.id}/messages",
-        json={"session_id": session_id,"message": message_content},
+        json={"session_id": session_id, "message": message_content, "api_key": "sk-ant-test-key"},
     )
 
     assert response.status_code == 200
@@ -106,7 +106,7 @@ async def test_should_return_all_messages_for_a_given_session(
 
     await authenticated_client.post(
             f"/api/v1/chat/sessions/{new_session.id}/messages",
-            json={"message": "User says hi!"},
+            json={"message": "User says hi!", "api_key": "sk-ant-test-key"},
         )
 
     # Retrieve the messages for the session

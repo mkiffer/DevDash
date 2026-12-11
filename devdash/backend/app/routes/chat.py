@@ -1,11 +1,17 @@
 # app/routes/chat.py
 from fastapi import APIRouter, HTTPException, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 from typing import Optional
 from datetime import datetime
 import uuid
+import anthropic
 from sqlalchemy.orm import Session as DbSession, joinedload, aliased
-from app.services.ai_service import AIService
+from app.services.ai_service import (
+    AIService,
+    AVAILABLE_MODELS,
+    AVAILABLE_MODEL_IDS,
+    DEFAULT_MODEL,
+)
 from app.models.chat import ChatSession, ChatMessage
 from app.database.session import get_db
 from app.models.user import User
@@ -22,6 +28,56 @@ class APIResponse(BaseModel):
 
 class MessageContent(BaseModel):
     message: str
+    # The user's own Anthropic API key. Used for this one request only: it is not
+    # stored, logged, or returned.
+    api_key: str = Field(min_length=1, max_length=512)
+    model: str = DEFAULT_MODEL
+
+    @field_validator("api_key")
+    @classmethod
+    def strip_api_key(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Add your Anthropic API key to send messages")
+        return value
+
+    @field_validator("model")
+    @classmethod
+    def model_must_be_available(cls, value: str) -> str:
+        if value not in AVAILABLE_MODEL_IDS:
+            raise ValueError("Choose one of the available models")
+        return value
+
+
+def anthropic_error_to_http(error: anthropic.APIError) -> HTTPException:
+    """
+    Turns an error from the user's Anthropic call into a message they can act on.
+
+    These describe the user's own key and account, so they are safe to show. The
+    raw Anthropic error text is not passed on, because it can contain request
+    details.
+    """
+    if isinstance(error, anthropic.AuthenticationError):
+        return HTTPException(status_code=401, detail="Anthropic rejected this API key. Check it and try again.")
+    if isinstance(error, anthropic.PermissionDeniedError):
+        return HTTPException(status_code=403, detail="This API key doesn't have access to that model.")
+    if isinstance(error, anthropic.NotFoundError):
+        return HTTPException(status_code=400, detail="That model isn't available to this API key.")
+    if isinstance(error, anthropic.RateLimitError):
+        return HTTPException(status_code=429, detail="Your Anthropic account hit a rate limit. Wait a moment and try again.")
+    if isinstance(error, anthropic.BadRequestError):
+        # Most often an account with no credit left.
+        return HTTPException(status_code=400, detail="Anthropic couldn't process this request. Check that your account has credit.")
+    if isinstance(error, anthropic.APITimeoutError):
+        return HTTPException(status_code=504, detail="Anthropic took too long to respond. Try a shorter message or a faster model.")
+    return HTTPException(status_code=502, detail="Couldn't reach Anthropic. Try again in a moment.")
+
+
+@router.get("/models")
+async def list_models(user: User = Depends(get_current_user)):
+    """The models a user can choose between, and the one used by default."""
+    return {"data": {"models": AVAILABLE_MODELS, "default": DEFAULT_MODEL}, "status": 200}
+
 
 # Create a new session
 @router.post("/sessions", response_model=APIResponse)
@@ -195,7 +251,9 @@ async def send_message_to_session(
         # Get AI response
         ai_response = await ai_service.get_response(
             message_content.message,
-            message_history
+            api_key=message_content.api_key,
+            model=message_content.model,
+            conversation_history=message_history,
         )
         
         # Add AI response to DB
@@ -234,13 +292,18 @@ async def send_message_to_session(
             },
             status=200
         )
+    except anthropic.APIError as e:
+        # Nothing is saved when the call fails, so the user can fix their key
+        # or model and resend without a stray message in the history.
+        db.rollback()
+        raise anthropic_error_to_http(e)
     except Exception as e:
         db.rollback()
         raise HTTPException(
-            status_code=500, 
+            status_code=500,
             detail=str(e)
         )
-    
+
 # get all messages from a session
 @router.get("/sessions/{session_id}/messages", response_model=APIResponse)
 async def get_messages_from_session(session_id: str, user: User = Depends(get_current_user), db: DbSession = Depends(get_db)):

@@ -59,12 +59,12 @@ All routes are prefixed with `/api/v1/`:
 PostgreSQL in production, SQLite in-memory for tests. Models: User, ChatSession, ChatMessage, CodingProblem. Test fixtures in `app/tests/conftest.py` override the `get_db` dependency.
 
 ### External APIs
-- **Anthropic** (Claude): AI chat via `app/services/ai_service.py`
+- **Anthropic** (Claude): AI chat via `app/services/ai_service.py`, using each user's own API key and chosen model
 - **Judge0**: Code execution for coding challenges
 - **Stack Exchange**: SO search
 
 ## Environment
-Backend env vars are in `devdash/.env` (DATABASE_URL, ANTHROPIC_API_KEY, JUDGE0_API_KEY, STACK_EXCHANGE_API_KEY). Frontend uses `VITE_API_BASE_URL`.
+Backend env vars are in `devdash/.env` (DATABASE_URL, JUDGE0_API_KEY, STACK_EXCHANGE_API_KEY). Chat no longer uses a server-side Anthropic key: each user pastes their own key in the chat panel, it is kept in their browser's localStorage (`services/chatSettings.ts`), and it is sent with each message to `POST /chat/sessions/{id}/messages` as `api_key`, used for that call only and never stored or logged. Allowed models are listed in `AVAILABLE_MODELS` in `app/services/ai_service.py`. Frontend uses `VITE_API_BASE_URL`.
 
 ## Frontend Component Conventions
 - UI primitives in `src/components/ui/` (shadcn/ui)
