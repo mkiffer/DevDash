@@ -6,6 +6,26 @@ DevDash is an all-in-one coding environment for developers, featuring:
 -   Stack Overflow Search
 -   Coding Challenges that can be run and executed against test cases
 
+**Live site:** [www.devdash.online](https://www.devdash.online)
+
+[![CI](https://github.com/mkiffer/DevDash/actions/workflows/ci.yml/badge.svg)](https://github.com/mkiffer/DevDash/actions/workflows/ci.yml)
+
+## How a request flows
+
+```mermaid
+flowchart LR
+    B[Browser] --> CF[CloudFront]
+    CF -- "/*" --> S3[S3: React app]
+    CF -- "/api/v1/coding/problems*" --> C[(CDN cache, 1 day)]
+    C -- miss --> AG
+    CF -- "/api/v1/*" --> AG[API Gateway]
+    AG --> L[Lambda: FastAPI, Sydney]
+    L --> N[(Neon Postgres, Sydney)]
+    L --> X[Claude · Judge0 · Stack Exchange]
+```
+
+One CloudFront distribution serves both the frontend and the API, so the browser only ever talks to one origin. CloudFront adds a shared-secret header to API requests, and the backend rejects anything without it.
+
 ## Design & Architecture
 
 This project is built with a modern, decoupled architecture, separating the frontend and backend concerns. This allowed for independent development, deployment, and scaling of each part of the application.
@@ -36,3 +56,39 @@ The backend is an asynchronous API designed for scalability and ease of maintena
 -   `devdash/frontend`: React TypeScript frontend
 -   `.github/workflows`: CI (tests on pull requests) and deployment pipelines; a push to `main` deploys
 -   `OPEN_QUESTIONS_AND_CONCERNS.md`: design decisions, fixes and their reasoning, and open questions
+
+## Running locally
+
+You'll need Python 3.11, Node 20 and a Postgres database (a local one, or a free Neon branch).
+
+**Backend.** Create `devdash/.env` with at least `DATABASE_URL` and `SECRET_KEY`. Add `ANTHROPIC_API_KEY`, `JUDGE0_API_KEY` and `STACK_EXCHANGE_API_KEY` to use the chat, code submission and search. Leave `ORIGIN_SHARED_SECRET` unset so the CloudFront check is skipped.
+
+```bash
+cd devdash/backend
+pip install -r requirements.txt
+alembic upgrade head               # create the tables
+python scripts/seed_problems.py    # load the coding challenges
+uvicorn app.main:app --reload --port 8080
+```
+
+Interactive API docs are then at http://localhost:8080/docs.
+
+**Frontend.** The API address defaults to `http://localhost:8080/api/v1`. Set `VITE_API_BASE_URL` to point it elsewhere.
+
+```bash
+cd devdash/frontend
+npm install
+npm run dev                        # http://localhost:5173
+```
+
+**Tests.** `pytest` in `devdash/backend` (it uses in-memory SQLite, so it needs no database) and `npm run test -- --run` in `devdash/frontend`. Both run in CI on every pull request.
+
+## What I'd do next
+
+The full list, with reasoning, is in [`OPEN_QUESTIONS_AND_CONCERNS.md`](OPEN_QUESTIONS_AND_CONCERNS.md). The most important items are:
+
+-   **Per-user cost limits.** Code submission is public and spends the Judge0 quota on every call, and chat has no per-user token budget. API Gateway throttling caps total traffic, but not one user's share of it.
+-   **Generic error responses.** Some handlers still return internal exception text to the client. That text should be logged on the server instead.
+-   **Sign-up validation.** Email format and password length aren't checked yet.
+-   **Token refresh.** Logins expire after 30 minutes with no refresh.
+-   **Cold starts.** The first request after a quiet period still takes about 6 seconds. Provisioned concurrency would fix it, but costs more each month than this project's traffic justifies.
