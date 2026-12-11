@@ -52,22 +52,26 @@ async def make_stack_exchange_request(endpoint: str, params: dict) -> dict:
             return data
             
         except httpx.HTTPStatusError as e:
+            # Keep the upstream status, but the body only goes to the logs.
+            logger.exception(
+                "Stack Exchange API returned %s: %s", e.response.status_code, e.response.text
+            )
             raise HTTPException(
                 status_code=e.response.status_code,
-                detail=f"Stack Exchange API error: {e.response.text}"
+                detail="Stack Exchange API error"
             )
-        except httpx.RequestError as e:
-            logger.error(f"Stack Exchange API error: {str(e)}")
+        except httpx.RequestError:
+            # The exception text can include the request URL, which carries the API key.
+            logger.exception("Error connecting to Stack Exchange API")
             raise HTTPException(
                 status_code=503,
-                detail=f"Error connecting to Stack Exchange API: {str(e)}"
+                detail="Error connecting to Stack Exchange API"
             )
-        except Exception as e:
-            print(f"UNEXPECTED STACK OVERFLOW ERROR: {str(e)}")
-            print(f"TYPE OF ERROR: {type(e)}")
+        except Exception:
+            logger.exception("Unexpected error calling Stack Exchange API")
             raise HTTPException(
                 status_code=500,
-                detail=f"Unexpected error: {str(e)}"
+                detail="Something went wrong searching Stack Overflow"
             )
 
 @router.get("/search", response_model=SearchResponse)
