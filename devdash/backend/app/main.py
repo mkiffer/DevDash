@@ -43,15 +43,19 @@ async def verify_cdn_origin_secret(request: Request, call_next):
     return await call_next(request)
 
 
-origins = settings.BACKEND_CORS_ORIGINS
+# CORS only matters in local dev, where Vite and the API are on different ports.
+# In production CloudFront serves both from one origin, so browsers skip CORS.
+# Credentials are allowed because the login token is a cookie, so the methods
+# and headers are listed explicitly rather than left as "*".
+CORS_ALLOWED_METHODS = ["GET", "POST", "DELETE", "OPTIONS"]
+CORS_ALLOWED_HEADERS = ["Content-Type"]
 
-# CORS middleware configuration
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=origins,  # Allows all origins
+    allow_origins=settings.BACKEND_CORS_ORIGINS,  # From env; defaults to the local Vite dev server
     allow_credentials=True,
-    allow_methods=["*"],  # Allows all methods
-    allow_headers=["*"],  # Allows all headers
+    allow_methods=CORS_ALLOWED_METHODS,
+    allow_headers=CORS_ALLOWED_HEADERS,
 )
 
 # Added last so it runs first and its total includes the other middleware.
