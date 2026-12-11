@@ -12,6 +12,12 @@ const describeError = (errorData: unknown, response: Response): string => {
     const detail = body.detail;
 
     if (typeof detail === 'string') return detail;
+    if (Array.isArray(detail)) {
+        const messages = detail
+            .map((item) => (item as { msg?: unknown })?.msg)
+            .filter((msg): msg is string => typeof msg === 'string' && msg.length > 0);
+        if (messages.length > 0) return messages.join('. ');
+    }
     if (detail) return JSON.stringify(detail);
     if (typeof body.message === 'string') return body.message;
 
