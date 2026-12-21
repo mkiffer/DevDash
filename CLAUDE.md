@@ -64,7 +64,7 @@ PostgreSQL in production, SQLite in-memory for tests. Models: User, ChatSession,
 - **Stack Exchange**: SO search
 
 ## Environment
-Backend env vars are in `devdash/.env` (DATABASE_URL, JUDGE0_API_KEY, STACK_EXCHANGE_API_KEY). Chat no longer uses a server-side Anthropic key: each user pastes their own key in the chat panel, it is kept in their browser's localStorage (`services/chatSettings.ts`), and it is sent with each message to `POST /chat/sessions/{id}/messages` as `api_key`, used for that call only and never stored or logged. Allowed models are listed in `AVAILABLE_MODELS` in `app/services/ai_service.py`. Frontend uses `VITE_API_BASE_URL`.
+Backend env vars are in `devdash/.env` (DATABASE_URL, JUDGE0_API_KEY, STACK_EXCHANGE_API_KEY). Chat no longer uses a server-side Anthropic key: each user pastes their own key in the chat panel, it is kept in their browser (`services/chatSettings.ts`: sessionStorage by default, localStorage if they tick "Remember my key", always tagged with the username it belongs to), and it is sent with each message to `POST /chat/sessions/{id}/messages` as `api_key`, used for that call only and never stored or logged. Allowed models are listed in `AVAILABLE_MODELS` in `app/services/ai_service.py`. Frontend uses `VITE_API_BASE_URL`.
 
 ## Frontend Component Conventions
 - UI primitives in `src/components/ui/` (shadcn/ui)

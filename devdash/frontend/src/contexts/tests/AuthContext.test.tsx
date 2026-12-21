@@ -2,8 +2,8 @@
  * Tests for: AuthProvider's session check when the page no longer blocks on it.
  * Coverage intent: remembering that a browser had a session, and making sure a
  * slow session check can't overwrite something the user did while it was running.
- * Mocked: authService, plus localStorage, because recent Node versions define their
- * own global that hides jsdom's working implementation.
+ * Mocked: authService, plus browser storage, because recent Node versions define their
+ * own globals that hide jsdom's working implementation.
  */
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { useEffect } from 'react';
@@ -59,6 +59,7 @@ const createInMemoryStorage = () => {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubGlobal('localStorage', createInMemoryStorage());
+  vi.stubGlobal('sessionStorage', createInMemoryStorage());
 });
 
 describe('AuthProvider session hint', () => {
@@ -104,44 +105,64 @@ describe('AuthProvider session hint', () => {
 });
 
 describe('AuthProvider stored Anthropic key', () => {
-  beforeEach(() => localStorage.setItem(API_KEY_STORAGE_KEY, 'sk-previous-user'));
+  const keyOwnedBy = (username: string) => JSON.stringify({ username, apiKey: 'sk-test' });
+  const storeKeyFor = (username: string) => {
+    localStorage.setItem(API_KEY_STORAGE_KEY, keyOwnedBy(username));
+    sessionStorage.setItem(API_KEY_STORAGE_KEY, keyOwnedBy(username));
+  };
+  const expectStoredKeys = (expected: string | null) => {
+    expect(localStorage.getItem(API_KEY_STORAGE_KEY)).toBe(expected);
+    expect(sessionStorage.getItem(API_KEY_STORAGE_KEY)).toBe(expected);
+  };
 
-  it('keeps the key while the session is still valid', async () => {
+  it('keeps the key when its owner logs in again after the session expired', async () => {
+    storeKeyFor('fresh');
+    vi.mocked(authService.getCurrentUser)
+      .mockRejectedValueOnce(new Error('401'))
+      .mockResolvedValueOnce(newlyLoggedInUser);
+    renderProvider();
+    await waitFor(() => expect(auth.isLoading).toBe(false));
+
+    await act(() => auth.login({ username: 'fresh', password: 'pw' } as never));
+
+    expectStoredKeys(keyOwnedBy('fresh'));
+  });
+
+  it.each(['login', 'register'] as const)(
+    'removes another user\'s key on %s, even while the session check is running',
+    async (action) => {
+      storeKeyFor('previous-user');
+      vi.mocked(authService.getCurrentUser)
+        .mockReturnValueOnce(new Promise(() => {}))
+        .mockResolvedValueOnce(newlyLoggedInUser);
+      renderProvider();
+
+      await act(() => auth[action]({ username: 'fresh', password: 'pw' } as never));
+
+      expectStoredKeys(null);
+    }
+  );
+
+  it('removes another user\'s key when the session check finds a different user', async () => {
+    storeKeyFor('previous-user');
     vi.mocked(authService.getCurrentUser).mockResolvedValue(existingUser);
 
     renderProvider();
 
     await screen.findByText('user:existing');
-    expect(localStorage.getItem(API_KEY_STORAGE_KEY)).toBe('sk-previous-user');
+    expectStoredKeys(null);
   });
 
-  it('removes the key when the session has expired', async () => {
-    vi.mocked(authService.getCurrentUser).mockRejectedValue(new Error('401'));
-
+  it('removes the key on logout', async () => {
+    storeKeyFor('existing');
+    vi.mocked(authService.getCurrentUser).mockResolvedValue(existingUser);
     renderProvider();
+    await screen.findByText('user:existing');
 
-    await waitFor(() => expect(auth.isLoading).toBe(false));
-    expect(localStorage.getItem(API_KEY_STORAGE_KEY)).toBeNull();
+    await act(() => auth.logout());
+
+    expectStoredKeys(null);
   });
-
-  it.each(['login', 'register'] as const)(
-    'removes the previous key when a %s overtakes the session check',
-    async (action) => {
-      const firstCheck = createDeferred<User>();
-      vi.mocked(authService.getCurrentUser)
-        .mockReturnValueOnce(firstCheck.promise)
-        .mockResolvedValueOnce(newlyLoggedInUser);
-      renderProvider();
-
-      await act(() => auth[action]({ username: 'fresh', password: 'pw' } as never));
-      expect(localStorage.getItem(API_KEY_STORAGE_KEY)).toBeNull();
-
-      // The late failure must not delete a key the new user has since saved.
-      localStorage.setItem(API_KEY_STORAGE_KEY, 'sk-new-user');
-      await act(async () => firstCheck.reject(new Error('401')));
-      expect(localStorage.getItem(API_KEY_STORAGE_KEY)).toBe('sk-new-user');
-    }
-  );
 });
 
 describe('AuthProvider slow session check', () => {

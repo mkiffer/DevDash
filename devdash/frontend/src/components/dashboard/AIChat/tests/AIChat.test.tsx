@@ -18,6 +18,10 @@ vi.mock('@/services/aiChatService', () => ({
   },
 }));
 
+vi.mock('@/contexts/auth-context', () => ({
+  useAuth: () => ({ user: { username: 'casey', email: 'casey@example.com' } }),
+}));
+
 const createInMemoryStorage = () => {
   const storedValues = new Map<string, string>();
   return {
@@ -28,11 +32,14 @@ const createInMemoryStorage = () => {
 };
 
 const USER_KEY = 'sk-ant-user-key-1234';
+const API_KEY_STORAGE_KEY = 'devdash.anthropicApiKey';
+const storedKey = (apiKey: string, username = 'casey') => JSON.stringify({ username, apiKey });
 
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubGlobal('localStorage', createInMemoryStorage());
-  localStorage.setItem('devdash.anthropicApiKey', USER_KEY);
+  vi.stubGlobal('sessionStorage', createInMemoryStorage());
+  localStorage.setItem(API_KEY_STORAGE_KEY, storedKey(USER_KEY));
   vi.mocked(chatService.listModels).mockResolvedValue({
     data: {
       models: [
@@ -110,8 +117,8 @@ describe('AIChat with the user\'s own API key', () => {
     expect(screen.queryByText(USER_KEY)).not.toBeInTheDocument();
   });
 
-  it('blocks chatting until a key is added, then saves it in this browser', async () => {
-    localStorage.removeItem('devdash.anthropicApiKey');
+  it('blocks chatting until a key is added, then keeps it for this tab only', async () => {
+    localStorage.removeItem(API_KEY_STORAGE_KEY);
     render(<AIChat />);
     await waitForChatToLoad();
 
@@ -121,16 +128,56 @@ describe('AIChat with the user\'s own API key', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save key' }));
 
     await waitFor(() => expect(screen.getByPlaceholderText('Type your message...')).toBeEnabled());
-    expect(localStorage.getItem('devdash.anthropicApiKey')).toBe('sk-ant-new-key-9999');
+    expect(sessionStorage.getItem(API_KEY_STORAGE_KEY)).toBe(storedKey('sk-ant-new-key-9999'));
+    expect(localStorage.getItem(API_KEY_STORAGE_KEY)).toBeNull();
+    expect(screen.getByText(/this tab only/)).toBeInTheDocument();
+  });
+
+  it('remembers the key on this browser when the user asks for it', async () => {
+    localStorage.removeItem(API_KEY_STORAGE_KEY);
+    render(<AIChat />);
+    await waitForChatToLoad();
+
+    const rememberCheckbox = screen.getByLabelText('Remember my key on this browser');
+    expect(rememberCheckbox).not.toBeChecked();
+    fireEvent.click(rememberCheckbox);
+    fireEvent.change(screen.getByLabelText('Anthropic API key'), { target: { value: 'sk-ant-new-key-9999' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save key' }));
+
+    expect(localStorage.getItem(API_KEY_STORAGE_KEY)).toBe(storedKey('sk-ant-new-key-9999'));
+    expect(sessionStorage.getItem(API_KEY_STORAGE_KEY)).toBeNull();
+    expect(screen.getByText(/remembered/)).toBeInTheDocument();
+  });
+
+  it('restores a key kept for this tab after a refresh', async () => {
+    localStorage.removeItem(API_KEY_STORAGE_KEY);
+    sessionStorage.setItem(API_KEY_STORAGE_KEY, storedKey('sk-ant-tab-key-5678'));
+    render(<AIChat />);
+    await waitForChatToLoad();
+
+    expect(screen.getByText(/••••5678 \(this tab only\)/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['another user\'s key', storedKey(USER_KEY, 'someone-else')],
+    ['an unreadable value', 'not json'],
+  ])('ignores %s', async (_description, storedValue) => {
+    localStorage.setItem(API_KEY_STORAGE_KEY, storedValue);
+    render(<AIChat />);
+    await waitForChatToLoad();
+
+    expect(screen.getByLabelText('Anthropic API key')).toBeInTheDocument();
   });
 
   it('removes the key from this browser', async () => {
+    sessionStorage.setItem(API_KEY_STORAGE_KEY, storedKey(USER_KEY));
     render(<AIChat />);
     await waitForChatToLoad();
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove key' }));
 
-    expect(localStorage.getItem('devdash.anthropicApiKey')).toBeNull();
+    expect(localStorage.getItem(API_KEY_STORAGE_KEY)).toBeNull();
+    expect(sessionStorage.getItem(API_KEY_STORAGE_KEY)).toBeNull();
     expect(screen.getByLabelText('Anthropic API key')).toBeInTheDocument();
   });
 

@@ -7,7 +7,8 @@ import { ChatSettings } from './ChatSettings';
 import { SessionList } from './SessionList';
 import { updateSessionsAfterMessage } from './sessionPreviews';
 import { chatService } from '../../../services/aiChatService';
-import { forgetApiKey, loadApiKey, loadModel, saveApiKey, saveModel } from '../../../services/chatSettings';
+import { forgetApiKey, loadApiKey, loadModel, SavedApiKey, saveApiKey, saveModel } from '../../../services/chatSettings';
+import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
@@ -18,7 +19,10 @@ export const AIChat: React.FC = () => {
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [showSessions, setShowSessions] = useState(true);
-  const [apiKey, setApiKey] = useState<string>(loadApiKey);
+  // The dashboard only renders this panel once the user is known.
+  const username = useAuth().user?.username ?? '';
+  const [savedKey, setSavedKey] = useState<SavedApiKey | null>(() => loadApiKey(username));
+  const apiKey = savedKey?.apiKey;
   const [models, setModels] = useState<ChatModel[]>([]);
   const [model, setModel] = useState<string>(() => loadModel() ?? '');
   const { toast } = useToast();
@@ -43,13 +47,13 @@ export const AIChat: React.FC = () => {
     return () => { cancelled = true; };
   }, []);
 
-  const handleSaveKey = (newKey: string) => {
-    setApiKey(newKey);
-    saveApiKey(newKey);
+  const handleSaveKey = (newKey: SavedApiKey) => {
+    setSavedKey(newKey);
+    saveApiKey(username, newKey);
   };
 
   const handleRemoveKey = () => {
-    setApiKey('');
+    setSavedKey(null);
     forgetApiKey();
   };
 
@@ -243,7 +247,7 @@ export const AIChat: React.FC = () => {
         </div>
         
         <ChatSettings
-          apiKey={apiKey}
+          savedKey={savedKey}
           onSaveKey={handleSaveKey}
           onRemoveKey={handleRemoveKey}
           models={models}

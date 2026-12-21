@@ -3,11 +3,12 @@ import React, { useId, useState } from 'react';
 import { Info, KeyRound } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { SavedApiKey } from '../../../services/chatSettings';
 import { ChatModel } from '../../../types';
 
 interface ChatSettingsProps {
-  apiKey: string;
-  onSaveKey: (apiKey: string) => void;
+  savedKey: SavedApiKey | null;
+  onSaveKey: (newKey: SavedApiKey) => void;
   onRemoveKey: () => void;
   models: ChatModel[];
   model: string;
@@ -15,20 +16,25 @@ interface ChatSettingsProps {
 }
 
 export const API_KEY_INFO =
-  "Your API key is kept only in this browser. It isn't saved on DevDash's servers. " +
-  "Each time you send a message, the key goes over HTTPS to the DevDash backend, " +
-  "which uses it for that one request to Anthropic and then discards it. It is never " +
-  "stored or logged. Usage is billed to your Anthropic account. Logging out or " +
-  "pressing \"Remove key\" deletes it from this browser, and you'll need to add it " +
-  "again after your login expires. Anyone who can use this " +
-  "browser profile could read it, so remove it on shared computers.";
+  "Your API key is kept only in this browser. It isn't saved on DevDash's servers: " +
+  "each message sends it over HTTPS to DevDash, which uses it for that one request to " +
+  "Anthropic. Usage is billed to your Anthropic account.";
+
+export const REMEMBER_KEY_INFO =
+  "The key is kept until you close this tab or, if you tick \"Remember my key\", until you " +
+  "log out or remove it. It is stored unencrypted, so other people using this browser, or " +
+  "a malicious script on this page, could read it. Don't tick it on a shared computer.";
+
+export const SPEND_LIMIT_INFO =
+  "Safest option: use a separate key for DevDash, in its own Anthropic workspace with a " +
+  "low spend limit.";
 
 // Shows only the end of the key, so it can be recognised without being exposed.
 const maskKey = (apiKey: string): string =>
   apiKey.length > 4 ? `••••${apiKey.slice(-4)}` : '••••';
 
 export const ChatSettings: React.FC<ChatSettingsProps> = ({
-  apiKey,
+  savedKey,
   onSaveKey,
   onRemoveKey,
   models,
@@ -36,6 +42,7 @@ export const ChatSettings: React.FC<ChatSettingsProps> = ({
   onModelChange,
 }) => {
   const [draftKey, setDraftKey] = useState('');
+  const [shouldRemember, setShouldRemember] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
   const infoId = useId();
   const modelSelectId = useId();
@@ -45,8 +52,9 @@ export const ChatSettings: React.FC<ChatSettingsProps> = ({
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (!draftKey.trim()) return;
-    onSaveKey(draftKey.trim());
+    onSaveKey({ apiKey: draftKey.trim(), isRemembered: shouldRemember });
     setDraftKey('');
+    setShouldRemember(false);
   };
 
   return (
@@ -84,11 +92,13 @@ export const ChatSettings: React.FC<ChatSettingsProps> = ({
         </Button>
       </div>
 
-      {apiKey ? (
-        <div className="flex items-center gap-2 min-w-0">
-          <KeyRound className="h-4 w-4 flex-shrink-0 text-green-600" aria-hidden="true" />
-          <span className="truncate text-muted-foreground" title="Saved in this browser only">
-            Key {maskKey(apiKey)}
+      {savedKey ? (
+        <div className="flex flex-wrap items-center gap-x-2">
+          <span className="flex items-center gap-2 text-muted-foreground" title="Never saved on DevDash's servers">
+            <KeyRound className="h-4 w-4 flex-shrink-0 text-green-600" aria-hidden="true" />
+            <span>
+              Key {maskKey(savedKey.apiKey)} ({savedKey.isRemembered ? 'remembered' : 'this tab only'})
+            </span>
           </span>
           <Button
             type="button"
@@ -101,23 +111,33 @@ export const ChatSettings: React.FC<ChatSettingsProps> = ({
           </Button>
         </div>
       ) : (
-        <form onSubmit={handleSave} className="flex items-center gap-2 min-w-0">
-          <label htmlFor={keyInputId} className="sr-only">
-            Anthropic API key
+        <form onSubmit={handleSave} className="flex flex-col gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <label htmlFor={keyInputId} className="sr-only">
+              Anthropic API key
+            </label>
+            <Input
+              id={keyInputId}
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="Paste your Anthropic API key"
+              value={draftKey}
+              onChange={(e) => setDraftKey(e.target.value)}
+              className="h-8 min-w-0 flex-1"
+            />
+            <Button type="submit" size="sm" className="h-8 flex-shrink-0" disabled={!draftKey.trim()}>
+              Save key
+            </Button>
+          </div>
+          <label className="flex items-center gap-2 text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={shouldRemember}
+              onChange={(e) => setShouldRemember(e.target.checked)}
+            />
+            Remember my key on this browser
           </label>
-          <Input
-            id={keyInputId}
-            type="password"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="Paste your Anthropic API key"
-            value={draftKey}
-            onChange={(e) => setDraftKey(e.target.value)}
-            className="h-8 min-w-0 flex-1"
-          />
-          <Button type="submit" size="sm" className="h-8 flex-shrink-0" disabled={!draftKey.trim()}>
-            Save key
-          </Button>
         </form>
       )}
 
@@ -125,9 +145,11 @@ export const ChatSettings: React.FC<ChatSettingsProps> = ({
         <div
           id={infoId}
           role="note"
-          className="absolute left-2 right-2 top-full z-10 mt-1 rounded-md border bg-background p-3 text-muted-foreground shadow-lg"
+          className="absolute left-2 right-2 top-full z-10 mt-1 max-h-80 overflow-y-auto rounded-md border bg-background p-3 text-muted-foreground shadow-lg"
         >
           <p>{API_KEY_INFO}</p>
+          <p className="mt-2">{REMEMBER_KEY_INFO}</p>
+          <p className="mt-2">{SPEND_LIMIT_INFO}</p>
           <p className="mt-2">
             You can create a key in the{' '}
             <a
