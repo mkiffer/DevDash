@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 import httpx
 import os
+import re
 from typing import List, Optional
 import logging
 
@@ -11,6 +12,16 @@ logger = logging.getLogger(__name__)
 # Environment variables
 STACK_EXCHANGE_API_KEY = os.getenv("STACK_EXCHANGE_API_KEY")
 STACK_EXCHANGE_BASE_URL = "https://api.stackexchange.com/2.3"
+
+# Matched by parameter name, not by the key's value, because the key may be
+# percent-encoded in the URL that httpx puts in its error messages.
+API_KEY_QUERY_PARAMETER = re.compile(r"\bkey=[^&\s'\"]*")
+
+
+def redact_api_key(text: str) -> str:
+    """Remove the API key from any request URL contained in `text`."""
+    return API_KEY_QUERY_PARAMETER.sub("key=[REDACTED]", text)
+
 
 class SearchResponse(BaseModel):
     items: List[dict]
@@ -29,6 +40,9 @@ async def make_stack_exchange_request(endpoint: str, params: dict) -> dict:
                 score_value = query[7:-1]  # Extract number from [score:50]
                 params['min_score'] = int(score_value)
 
+            # Logged before the API key is added to the parameters.
+            logger.debug("Making request to %s with params: %s", endpoint, params)
+
             params = {
                 **params,
                 "site": "stackoverflow",
@@ -36,9 +50,6 @@ async def make_stack_exchange_request(endpoint: str, params: dict) -> dict:
                 "filter": "withbody"  # Include bodies in response
             }
 
-            logger.debug(f"Making request to {endpoint} with params: {params}")
-            
-            
             response = await client.get(
                 f"{STACK_EXCHANGE_BASE_URL}/{endpoint}",
                 params=params,
@@ -53,16 +64,24 @@ async def make_stack_exchange_request(endpoint: str, params: dict) -> dict:
             
         except httpx.HTTPStatusError as e:
             # Keep the upstream status, but the body only goes to the logs.
-            logger.exception(
-                "Stack Exchange API returned %s: %s", e.response.status_code, e.response.text
+            # No traceback: httpx puts the request URL, which carries the API
+            # key, in the exception text.
+            logger.error(
+                "Stack Exchange API returned %s: %s",
+                e.response.status_code,
+                redact_api_key(e.response.text),
             )
             raise HTTPException(
                 status_code=e.response.status_code,
                 detail="Stack Exchange API error"
             )
-        except httpx.RequestError:
-            # The exception text can include the request URL, which carries the API key.
-            logger.exception("Error connecting to Stack Exchange API")
+        except httpx.RequestError as e:
+            # No traceback, for the same reason as above.
+            logger.error(
+                "Error connecting to Stack Exchange API: %s: %s",
+                type(e).__name__,
+                redact_api_key(str(e)),
+            )
             raise HTTPException(
                 status_code=503,
                 detail="Error connecting to Stack Exchange API"

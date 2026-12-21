@@ -18,7 +18,7 @@ from app.main import app, GENERIC_SERVER_ERROR_DETAIL
 from app.models.chat import ChatSession
 from app.models.codingproblem import CodingProblem
 from app.models.user import User
-from app.routes import chat, coding_problems
+from app.routes import chat, coding_problems, stack_overflow
 
 pytestmark = pytest.mark.anyio
 
@@ -168,6 +168,7 @@ async def test_stackoverflow_unexpected_failure_hides_internal_error(monkeypatch
 
 
 async def test_stackoverflow_connection_error_hides_url_with_key(monkeypatch, caplog):
+    caplog.set_level(logging.DEBUG, logger="app")
     leaked_url = "https://api.stackexchange.com/2.3/search?key=SECRET_API_KEY"
 
     async def explode(*args, **kwargs):
@@ -183,7 +184,33 @@ async def test_stackoverflow_connection_error_hides_url_with_key(monkeypatch, ca
 
     assert response.status_code == 503
     assert "SECRET_API_KEY" not in response.text
-    _assert_logged(caplog, secret="SECRET_API_KEY")
+    assert "SECRET_API_KEY" not in caplog.text
+    assert "ConnectError: connection refused" in caplog.text
+
+
+async def test_stackoverflow_upstream_error_keeps_key_out_of_logs(monkeypatch, caplog):
+    # Real keys contain characters that httpx may percent-encode in the URL.
+    monkeypatch.setattr(stack_overflow, "STACK_EXCHANGE_API_KEY", "SECRET_API_KEY((")
+    caplog.set_level(logging.DEBUG, logger="app")
+
+    async def reject(self, url, params=None, **kwargs):
+        # raise_for_status() puts this request's full URL in the exception text.
+        return httpx.Response(
+            400, text="bad request", request=httpx.Request("GET", url, params=params)
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", reject)
+
+    async with _client() as client:
+        response = await client.request(
+            "GET", "/api/v1/stackoverflow/search", params={"query": "python"}
+        )
+
+    assert response.status_code == 400
+    assert "SECRET_API_KEY" not in response.text
+    assert "SECRET_API_KEY" not in caplog.text
+    assert "Stack Exchange API returned 400: bad request" in caplog.text
+    assert "Making request to" in caplog.text
 
 
 # --- Global handler ---------------------------------------------------------
