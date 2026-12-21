@@ -3,8 +3,9 @@
  *
  * The key is never saved by the DevDash backend. It is sent with each chat
  * message, used for that one call to Anthropic, and then discarded. Keeping it
- * here means it survives a page reload; it is cleared when the user logs out or
- * presses "Remove key".
+ * here means it survives a page reload; it is cleared when the user logs out,
+ * presses "Remove key", or the app finds their session has ended, and on every
+ * new login, so one user's key is never picked up by the next.
  *
  * Storage can throw in private windows or when site data is blocked. In that
  * case the key just isn't remembered, and the user has to paste it again after

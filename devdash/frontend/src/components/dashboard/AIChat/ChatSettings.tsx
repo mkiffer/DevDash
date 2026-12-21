@@ -19,7 +19,8 @@ export const API_KEY_INFO =
   "Each time you send a message, the key goes over HTTPS to the DevDash backend, " +
   "which uses it for that one request to Anthropic and then discards it. It is never " +
   "stored or logged. Usage is billed to your Anthropic account. Logging out or " +
-  "pressing \"Remove key\" deletes it from this browser. Anyone who can use this " +
+  "pressing \"Remove key\" deletes it from this browser, and you'll need to add it " +
+  "again after your login expires. Anyone who can use this " +
   "browser profile could read it, so remove it on shared computers.";
 
 // Shows only the end of the key, so it can be recognised without being exposed.

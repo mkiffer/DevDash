@@ -23,6 +23,7 @@ vi.mock('@/services/authService', () => ({
 }));
 
 const SESSION_HINT_KEY = 'devdash.hasSession';
+const API_KEY_STORAGE_KEY = 'devdash.anthropicApiKey';
 const existingUser = { id: 1, username: 'existing' } as unknown as User;
 const newlyLoggedInUser = { id: 2, username: 'fresh' } as unknown as User;
 
@@ -100,6 +101,47 @@ describe('AuthProvider session hint', () => {
 
     expect(localStorage.getItem(SESSION_HINT_KEY)).toBeNull();
   });
+});
+
+describe('AuthProvider stored Anthropic key', () => {
+  beforeEach(() => localStorage.setItem(API_KEY_STORAGE_KEY, 'sk-previous-user'));
+
+  it('keeps the key while the session is still valid', async () => {
+    vi.mocked(authService.getCurrentUser).mockResolvedValue(existingUser);
+
+    renderProvider();
+
+    await screen.findByText('user:existing');
+    expect(localStorage.getItem(API_KEY_STORAGE_KEY)).toBe('sk-previous-user');
+  });
+
+  it('removes the key when the session has expired', async () => {
+    vi.mocked(authService.getCurrentUser).mockRejectedValue(new Error('401'));
+
+    renderProvider();
+
+    await waitFor(() => expect(auth.isLoading).toBe(false));
+    expect(localStorage.getItem(API_KEY_STORAGE_KEY)).toBeNull();
+  });
+
+  it.each(['login', 'register'] as const)(
+    'removes the previous key when a %s overtakes the session check',
+    async (action) => {
+      const firstCheck = createDeferred<User>();
+      vi.mocked(authService.getCurrentUser)
+        .mockReturnValueOnce(firstCheck.promise)
+        .mockResolvedValueOnce(newlyLoggedInUser);
+      renderProvider();
+
+      await act(() => auth[action]({ username: 'fresh', password: 'pw' } as never));
+      expect(localStorage.getItem(API_KEY_STORAGE_KEY)).toBeNull();
+
+      // The late failure must not delete a key the new user has since saved.
+      localStorage.setItem(API_KEY_STORAGE_KEY, 'sk-new-user');
+      await act(async () => firstCheck.reject(new Error('401')));
+      expect(localStorage.getItem(API_KEY_STORAGE_KEY)).toBe('sk-new-user');
+    }
+  );
 });
 
 describe('AuthProvider slow session check', () => {

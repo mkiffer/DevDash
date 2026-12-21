@@ -31,6 +31,8 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({children})=
                 // If the request fails (e.g., 401), it means no valid session
                 setUser(null);
                 forgetSession();
+                // The next person to log in here may be someone else.
+                forgetApiKey();
                 setIsReturningUser(false);
             } finally {
                 setIsLoading(false);
@@ -43,6 +45,9 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({children})=
 
     const startLoggedInSession = async () => {
         initialCheckIsSuperseded.current = true;
+        // A login can overtake the session check that would have removed the
+        // previous user's key, so remove it before the chat panel can load it.
+        forgetApiKey();
         // The cookie is set by this point. Fetch user data to update context
         const userData = await authService.getCurrentUser();
         setUser(userData);
