@@ -1,11 +1,14 @@
 // components/dashboard/AIChat/index.tsx
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { ChatMessage, ChatSessionPreview } from '../../../types';
+import { ChatMessage, ChatModel, ChatSessionPreview } from '../../../types';
 import { MessageList } from './MessageList';
 import { ChatInput } from './ChatInput';
+import { ChatSettings } from './ChatSettings';
 import { SessionList } from './SessionList';
 import { updateSessionsAfterMessage } from './sessionPreviews';
 import { chatService } from '../../../services/aiChatService';
+import { forgetApiKey, loadApiKey, loadModel, SavedApiKey, saveApiKey, saveModel } from '../../../services/chatSettings';
+import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
@@ -16,9 +19,48 @@ export const AIChat: React.FC = () => {
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [showSessions, setShowSessions] = useState(true);
+  // The dashboard only renders this panel once the user is known.
+  const username = useAuth().user?.username ?? '';
+  const [savedKey, setSavedKey] = useState<SavedApiKey | null>(() => loadApiKey(username));
+  const apiKey = savedKey?.apiKey;
+  const [models, setModels] = useState<ChatModel[]>([]);
+  const [model, setModel] = useState<string>(() => loadModel() ?? '');
   const { toast } = useToast();
 
   const isInitialMount = useRef(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    chatService.listModels()
+      .then((response) => {
+        if (cancelled) return;
+        const available = response.data.models;
+        setModels(available);
+        // Keep the remembered choice only if it is still offered.
+        setModel((current) =>
+          available.some((option) => option.id === current) ? current : response.data.default
+        );
+      })
+      .catch((error) => {
+        console.error('Error loading chat models:', error);
+      });
+    return () => { cancelled = true; };
+  }, []);
+
+  const handleSaveKey = (newKey: SavedApiKey) => {
+    setSavedKey(newKey);
+    saveApiKey(username, newKey);
+  };
+
+  const handleRemoveKey = () => {
+    setSavedKey(null);
+    forgetApiKey();
+  };
+
+  const handleModelChange = (newModel: string) => {
+    setModel(newModel);
+    saveModel(newModel);
+  };
 
 
   const loadSessionMessages = useCallback(async (sessionId: string) => {
@@ -135,7 +177,7 @@ export const AIChat: React.FC = () => {
   };
 
   const handleSendMessage = async (content: string) => {
-    if (!activeSessionId) return;
+    if (!activeSessionId || !apiKey || !model) return;
     
     const optimisticMessage: ChatMessage = {
       id: Math.random(),
@@ -148,7 +190,7 @@ export const AIChat: React.FC = () => {
     setIsLoading(true);
 
     try {
-      const response = await chatService.sendMessageToSession(activeSessionId, content);
+      const response = await chatService.sendMessageToSession(activeSessionId, content, apiKey, model);
       const { user_message, ai_response } = response.data;
       
       // Replace optimistic message with server-confirmed messages
@@ -162,7 +204,12 @@ export const AIChat: React.FC = () => {
 
     } catch (error) {
       console.error('Error sending message:', error);
-      toast({ title: "Error", description: "Failed to send message.", variant: "destructive" });
+      // The backend's messages about the key or model (rejected key, no credit,
+      // rate limit) are written for the user, so show them as they are.
+      const description = error instanceof Error && error.message
+        ? error.message
+        : "Failed to send message.";
+      toast({ title: "Message not sent", description, variant: "destructive" });
       // Roll back optimistic update
       setMessages(prev => prev.filter(msg => msg.id !== optimisticMessage.id));
     } finally {
@@ -199,10 +246,23 @@ export const AIChat: React.FC = () => {
           </Button>
         </div>
         
+        <ChatSettings
+          savedKey={savedKey}
+          onSaveKey={handleSaveKey}
+          onRemoveKey={handleRemoveKey}
+          models={models}
+          model={model}
+          onModelChange={handleModelChange}
+        />
+
         <MessageList messages={messages} isLoading={isLoading} />
-        
+
         <div className="flex-shrink-0">
-            <ChatInput onSend={handleSendMessage} disabled={isLoading || !activeSessionId} />
+            <ChatInput
+              onSend={handleSendMessage}
+              disabled={isLoading || !activeSessionId || !apiKey || !model}
+              placeholder={apiKey ? 'Type your message...' : 'Add your Anthropic API key above to start chatting'}
+            />
         </div>
       </div>
     </div>

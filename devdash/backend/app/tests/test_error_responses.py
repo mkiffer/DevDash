@@ -85,7 +85,7 @@ async def test_chat_message_failure_hides_internal_error(
     db_session.commit()
 
     response = await authenticated_client.post(
-        f"/api/v1/chat/sessions/{session_id}/messages", json={"message": "hi"}
+        f"/api/v1/chat/sessions/{session_id}/messages", json={"message": "hi", "api_key": "sk-ant-test-key"}
     )
 
     assert response.status_code == 500

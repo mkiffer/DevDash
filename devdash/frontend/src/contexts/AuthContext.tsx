@@ -3,6 +3,7 @@ import {authService} from '@/services/authService';
 import {LoginRequest, RegisterRequest, User} from '@/types'
 import {AuthContext} from './auth-context';
 import {forgetSession, hasSessionHint, rememberSession} from './sessionHint';
+import {forgetApiKey, forgetOtherUsersApiKey} from '../services/chatSettings';
 
 export const AuthProvider: React.FC<{children: React.ReactNode}> = ({children})=>{
     const [user, setUser] = useState<User|null>(null);
@@ -23,6 +24,7 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({children})=
                 // the browser automatically send the HttpOnly cookie
                 const userData = await authService.getCurrentUser();
                 if (initialCheckIsSuperseded.current) return;
+                forgetOtherUsersApiKey(userData.username);
                 setUser(userData)
                 rememberSession();
             } catch {
@@ -44,6 +46,7 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({children})=
         initialCheckIsSuperseded.current = true;
         // The cookie is set by this point. Fetch user data to update context
         const userData = await authService.getCurrentUser();
+        forgetOtherUsersApiKey(userData.username);
         setUser(userData);
         setIsGuest(false);
         setIsLoading(false);
@@ -65,6 +68,8 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({children})=
         setIsGuest(false)
         setIsLoading(false);
         forgetSession();
+        // Logging out also removes the user's own Anthropic key from this browser.
+        forgetApiKey();
         setIsReturningUser(false);
     }
     const continueAsGuest = () => {

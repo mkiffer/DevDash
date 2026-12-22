@@ -121,10 +121,10 @@ async def test_chat_messages_under_the_limit_pass_and_the_next_is_rejected(
     path = f"/api/v1/chat/sessions/{session_id}/messages"
 
     for _ in range(small_chat_limit):
-        response = await authenticated_client.post(path, json={"message": "hi"})
+        response = await authenticated_client.post(path, json={"message": "hi", "api_key": "sk-ant-test-key"})
         assert response.status_code == 200
 
-    response = await authenticated_client.post(path, json={"message": "hi"})
+    response = await authenticated_client.post(path, json={"message": "hi", "api_key": "sk-ant-test-key"})
     assert response.status_code == 429
     assert response.json() == {"detail": RATE_LIMIT_MESSAGE}
     assert mock_ai_response.call_count == small_chat_limit
@@ -137,8 +137,8 @@ async def test_each_user_has_their_own_chat_counter(
     mock_ai_response.return_value = "AI says hi!"
     path = f"/api/v1/chat/sessions/{_new_session_id(db_session, test_user)}/messages"
     for _ in range(small_chat_limit):
-        await authenticated_client.post(path, json={"message": "hi"})
-    assert (await authenticated_client.post(path, json={"message": "hi"})).status_code == 429
+        await authenticated_client.post(path, json={"message": "hi", "api_key": "sk-ant-test-key"})
+    assert (await authenticated_client.post(path, json={"message": "hi", "api_key": "sk-ant-test-key"})).status_code == 429
 
     other = User(
         username="otheruser",
@@ -151,7 +151,7 @@ async def test_each_user_has_their_own_chat_counter(
 
     async with AsyncClient(app=app, base_url="http://test") as other_client:
         other_client.cookies["access_token"] = create_access_token(data={"sub": other.username})
-        response = await other_client.post(other_path, json={"message": "hi"})
+        response = await other_client.post(other_path, json={"message": "hi", "api_key": "sk-ant-test-key"})
     assert response.status_code == 200
 
 

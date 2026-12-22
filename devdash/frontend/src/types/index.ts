@@ -49,6 +49,7 @@ export interface CodeProblem {
   export interface ChatInputProps {
     onSend: (message: string) => void;
     disabled?: boolean;
+    placeholder?: string;
   }
   
   export interface SearchBarProps {
@@ -60,6 +61,7 @@ export interface CodeProblem {
   export interface ChatInputProps {
     onSend: (message: string) => void;
     disabled?: boolean;
+    placeholder?: string;
   }
   
   // Props for the session list component
@@ -103,6 +105,17 @@ export interface SendMessageResponse {
 }
 
 // Payload for sending a message
+export interface ChatModel {
+  id: string;
+  label: string;
+  description: string;
+}
+
+export interface ChatModelsPayload {
+  models: ChatModel[];
+  default: string;
+}
+
 export interface SendMessagePayload {
   user_message: ChatMessage;
   ai_response: ChatMessage;
