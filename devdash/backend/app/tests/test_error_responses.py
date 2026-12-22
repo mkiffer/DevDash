@@ -77,7 +77,9 @@ async def test_chat_message_failure_hides_internal_error(
     async def explode(*args, **kwargs):
         raise RuntimeError(SECRET_MESSAGE)
 
-    monkeypatch.setattr(chat.ai_service, "get_response", explode)
+    # Patched on the class: undoing a patch on the shared instance would leave the
+    # real method set on it, hiding class-level patches made by later tests.
+    monkeypatch.setattr(chat.AIService, "get_response", explode)
     session_id = str(uuid.uuid4())
     db_session.add(ChatSession(id=session_id, user_id=test_user.id))
     db_session.commit()
