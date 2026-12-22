@@ -131,6 +131,26 @@ async def test_anthropic_errors_become_clear_responses_and_save_nothing(
     assert db_session.query(ChatMessage).filter_by(session_id=session_id).count() == 0
 
 
+async def test_key_stays_out_of_the_logs_when_the_call_fails_unexpectedly(
+    authenticated_client: AsyncClient, test_user, db_session, caplog
+):
+    # Not an anthropic.APIError, so the route logs it with its full traceback.
+    session_id = make_session(db_session, test_user)
+    client = fake_anthropic_client()
+    client.messages.create = AsyncMock(side_effect=RuntimeError("unexpected failure"))
+
+    with patch("app.services.ai_service.AsyncAnthropic", return_value=client):
+        response = await authenticated_client.post(
+            f"/api/v1/chat/sessions/{session_id}/messages",
+            json={"message": "Hi", "api_key": USER_KEY},
+        )
+
+    assert response.status_code == 500
+    assert "RuntimeError: unexpected failure" in caplog.text  # the traceback was logged
+    assert USER_KEY not in caplog.text
+    assert USER_KEY not in response.text
+
+
 async def test_models_endpoint_lists_the_allowed_models(authenticated_client: AsyncClient):
     response = await authenticated_client.get("/api/v1/chat/models")
 

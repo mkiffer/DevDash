@@ -1,5 +1,11 @@
 import logging
 
+from app.core.logging_config import configure_logging
+
+# Before the other app imports, so module-level log lines (e.g. in
+# database/session.py) are emitted at the configured level.
+configure_logging()
+
 from fastapi import FastAPI, Request, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -28,6 +34,22 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="DevDash API", lifespan=lifespan)
 
 
+GENERIC_SERVER_ERROR_DETAIL = "Internal server error"
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    """
+    Last line of defence for exceptions no route handled. The full traceback is
+    logged server-side; the client only gets a generic 500 body, never str(exc).
+    HTTPException is handled by FastAPI's own handler and never reaches here.
+    """
+    logger.exception("Unhandled exception on %s %s", request.method, request.url.path)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": GENERIC_SERVER_ERROR_DETAIL},
+    )
+
 
 @app.middleware("http")
 async def verify_cdn_origin_secret(request: Request, call_next):
@@ -43,15 +65,19 @@ async def verify_cdn_origin_secret(request: Request, call_next):
     return await call_next(request)
 
 
-origins = settings.BACKEND_CORS_ORIGINS
+# CORS only matters in local dev, where Vite and the API are on different ports.
+# In production CloudFront serves both from one origin, so browsers skip CORS.
+# Credentials are allowed because the login token is a cookie, so the methods
+# and headers are listed explicitly rather than left as "*".
+CORS_ALLOWED_METHODS = ["GET", "POST", "DELETE", "OPTIONS"]
+CORS_ALLOWED_HEADERS = ["Content-Type"]
 
-# CORS middleware configuration
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=origins,  # Allows all origins
+    allow_origins=settings.BACKEND_CORS_ORIGINS,  # From env; defaults to the local Vite dev server
     allow_credentials=True,
-    allow_methods=["*"],  # Allows all methods
-    allow_headers=["*"],  # Allows all headers
+    allow_methods=CORS_ALLOWED_METHODS,
+    allow_headers=CORS_ALLOWED_HEADERS,
 )
 
 # Added last so it runs first and its total includes the other middleware.

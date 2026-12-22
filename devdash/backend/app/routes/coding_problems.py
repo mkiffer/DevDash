@@ -9,8 +9,11 @@ import asyncio
 from app.database.session import get_db
 from app.models.codingproblem import CodingProblem
 from app.core.config import settings
+from app.core.rate_limit import limit_code_submissions
+import logging
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 #judge 0 api config
 JUDGE0_API_URL = "https://judge0-ce.p.rapidapi.com"
@@ -78,7 +81,8 @@ async def get_problem(slug: str, response: Response, db: Session = Depends(get_d
 
 @router.post("/problems/{slug}/submit", response_model=dict)
 async def submit_solution(
-    slug:str, submission: dict, db:Session = Depends(get_db)
+    slug:str, submission: dict, db:Session = Depends(get_db),
+    _rate_limit: None = Depends(limit_code_submissions),
 ):
     
     '''submit solution for evaluation'''
@@ -176,15 +180,22 @@ async def submit_solution(
             except json.JSONDecodeError:
                 return {"status": "Error", "message": "Failed to parse test results from output.", "details": stdout}
 
+    except HTTPException:
+        # Deliberate responses raised above (e.g. missing submission token)
+        raise
     except HTTPStatusError as e:
-        # Handle errors from the Judge0 API itself
-        raise HTTPException(status_code=e.response.status_code, detail=f"Judge0 API error: {e.response.text}")
-    except RequestError as e:
+        # Handle errors from the Judge0 API itself. The upstream body stays in
+        # the logs; the client keeps the status code but not the text.
+        logger.exception("Judge0 API returned %s: %s", e.response.status_code, e.response.text)
+        raise HTTPException(status_code=e.response.status_code, detail="Judge0 API error")
+    except RequestError:
         # Handle network-level errors
-        raise HTTPException(status_code=503, detail=f"Could not connect to Judge0: {e}")
-    except Exception as e:
+        logger.exception("Could not connect to Judge0")
+        raise HTTPException(status_code=503, detail="Could not connect to Judge0")
+    except Exception:
         # Catch any other unexpected exceptions
-        raise HTTPException(status_code=500, detail=f"An unexpected error occurred: {str(e)}")
+        logger.exception("Unexpected error submitting solution for %s", slug)
+        raise HTTPException(status_code=500, detail="Something went wrong running your submission")
 
     
 def sanititize_user_code(code: str)->str:

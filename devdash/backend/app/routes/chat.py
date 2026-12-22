@@ -16,9 +16,12 @@ from app.models.chat import ChatSession, ChatMessage
 from app.database.session import get_db
 from app.models.user import User
 from app.dependencies import get_current_user
+from app.core.rate_limit import limit_chat_messages
 from sqlalchemy import func, and_
+import logging
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 ai_service = AIService()
 
 class APIResponse(BaseModel):
@@ -101,11 +104,12 @@ async def create_session(user: User = Depends(get_current_user), db: DbSession =
             status=200,
             message="New chat session created"
         )
-    except Exception as e:
+    except Exception:
         db.rollback()
+        logger.exception("Failed to create chat session for user %s", user.id)
         raise HTTPException(
             status_code=500, 
-            detail=str(e)
+            detail="Something went wrong creating the chat session"
         )
 
 # List all sessions
@@ -160,10 +164,11 @@ async def list_sessions(user: User = Depends(get_current_user) ,db: DbSession = 
                 data={"sessions": session_list},
                 status=200
             )
-    except Exception as e:
+    except Exception:
+            logger.exception("Failed to list chat sessions for user %s", user.id)
             raise HTTPException(
                 status_code=500,
-                detail=str(e)
+                detail="Something went wrong loading your chat sessions"
             )
 
 
@@ -204,10 +209,11 @@ async def get_session(session_id: str, user: User = Depends(get_current_user), d
             },
             status=200
         )
-    except Exception as e:
+    except Exception:
+        logger.exception("Failed to load chat session %s", session_id)
         raise HTTPException(
             status_code=500,
-            detail=str(e)
+            detail="Something went wrong loading the chat session"
         )
 
 # Send a message to a specific session
@@ -216,7 +222,8 @@ async def send_message_to_session(
     session_id: str, 
     message_content: MessageContent, 
     user: User = Depends(get_current_user),
-    db: DbSession = Depends(get_db)
+    db: DbSession = Depends(get_db),
+    _rate_limit: None = Depends(limit_chat_messages),
                                     ):
     try:
         #used joinedload to get session and messages at once
@@ -297,11 +304,12 @@ async def send_message_to_session(
         # or model and resend without a stray message in the history.
         db.rollback()
         raise anthropic_error_to_http(e)
-    except Exception as e:
+    except Exception:
         db.rollback()
+        logger.exception("Failed to send message to chat session %s", session_id)
         raise HTTPException(
             status_code=500,
-            detail=str(e)
+            detail="Something went wrong sending your message"
         )
 
 # get all messages from a session
@@ -320,10 +328,11 @@ async def get_messages_from_session(session_id: str, user: User = Depends(get_cu
 
 
         )
-    except Exception as e:
+    except Exception:
+        logger.exception("Failed to load messages for chat session %s", session_id)
         raise HTTPException(
             status_code=500,
-            detail=str(e)
+            detail="Something went wrong loading the messages"
         )
 
 
@@ -347,11 +356,12 @@ async def delete_session(session_id: str, user: User = Depends(get_current_user)
             status=200,
             message=f"Session {session_id} deleted successfully"
         )
-    except Exception as e:
+    except Exception:
         db.rollback()
+        logger.exception("Failed to delete chat session %s", session_id)
         raise HTTPException(
             status_code=500,
-            detail=str(e)
+            detail="Something went wrong deleting the chat session"
         )
 
 def get_session_with_messages(db: DbSession, session_id: str, user_id: int) -> ChatSession | None:

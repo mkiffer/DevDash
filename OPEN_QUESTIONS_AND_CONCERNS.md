@@ -17,6 +17,18 @@ matter for the code are summarised inline below.
 
 ---
 
+## Fixed (2026-12-11)
+
+### Overly permissive CORS *(was #7)*
+`allow_methods` and `allow_headers` were `"*"` alongside `allow_credentials=True`. They are now the
+lists the frontend actually uses: `GET`, `POST`, `DELETE`, `OPTIONS` and `Content-Type`. Origins were
+already env-driven; the inline comment claiming "Allows all origins" was wrong and is gone.
+`test_cors.py` covers allowed and rejected preflights. CORS only applies in local dev, since
+CloudFront serves the frontend and API from one origin in production. A new method or custom header
+on the frontend will now fail locally until it is added to the lists in `main.py`.
+
+---
+
 ## Fixed (2026-11-08, round 3 — performance)
 
 Coding challenges took **2.3 s** to load on a warm Lambda and **8 s** after a quiet period. Every
@@ -247,9 +259,6 @@ Not in the old document. Non-streaming responses are structurally capped by API 
 integration timeout, which is why `ai_service.py` runs at `effort: "low"`. Streaming would remove the
 ceiling and improve perceived latency, at the cost of SSE plumbing through API Gateway, Mangum, and
 the frontend.
-
-### Overly permissive CORS *(was #7)*
-Origins are env-driven, but `allow_methods=["*"]` and `allow_headers=["*"]` remain in `main.py`.
 
 ### `dangerouslySetInnerHTML` in ChallengeDetails *(was #5)*
 Real XSS risk is **low** — descriptions are admin-seeded by `scripts/seed_problems.py`, not user
