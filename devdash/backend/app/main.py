@@ -1,5 +1,11 @@
 import logging
 
+from app.core.logging_config import configure_logging
+
+# Before the other app imports, so module-level log lines (e.g. in
+# database/session.py) are emitted at the configured level.
+configure_logging()
+
 from fastapi import FastAPI, Request, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -27,6 +33,22 @@ async def lifespan(app: FastAPI):
 # Define the app object with the lifespan manager
 app = FastAPI(title="DevDash API", lifespan=lifespan)
 
+
+GENERIC_SERVER_ERROR_DETAIL = "Internal server error"
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    """
+    Last line of defence for exceptions no route handled. The full traceback is
+    logged server-side; the client only gets a generic 500 body, never str(exc).
+    HTTPException is handled by FastAPI's own handler and never reaches here.
+    """
+    logger.exception("Unhandled exception on %s %s", request.method, request.url.path)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": GENERIC_SERVER_ERROR_DETAIL},
+    )
 
 
 @app.middleware("http")

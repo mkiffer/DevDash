@@ -17,8 +17,10 @@ from app.auth.utils import (
     create_access_token, 
     ACCESS_TOKEN_EXPIRE_MINUTES
 )
+import logging
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 PASSWORD_MIN_LENGTH = 8
@@ -136,7 +138,7 @@ def register_user(response: Response, user: UserCreate, db: Session = Depends(ge
     )
     
     cookie_settings = get_cookie_settings()
-    print(str(cookie_settings))
+    logger.debug("Cookie settings: %s", cookie_settings)
     # Set the token in a secure, HttpOnly cookie
     response.set_cookie(
         key="access_token", 
@@ -169,7 +171,7 @@ def login_for_access_token(
         expires_delta=access_token_expires
     )
     cookie_settings = get_cookie_settings()
-    print(str(cookie_settings))
+    logger.debug("Cookie settings: %s", cookie_settings)
     response.set_cookie(
         key="access_token",
         value=access_token,
